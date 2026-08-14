@@ -46,33 +46,64 @@ export async function handler(event) {
     return jsonResponse(200, { date, slots: [] });
   }
 
-  try {
-    await ensureSchema();
-    const pool = getPool();
-    const { rows } = await pool.query(
-      `SELECT start_time FROM bookings WHERE date = $1 AND status = 'CONFIRMED'`,
-      [date]
-    );
-    const taken = new Set(rows.map((r) => String(r.start_time).slice(0, 5)));
+    try {
+        console.log("[1] Inizio database");
 
-    const now = new Date();
-    const isToday = date === now.toISOString().slice(0, 10);
+        await ensureSchema();
+        console.log("[2] ensureSchema OK");
 
-    const availableSlots = allSlots.filter((slot) => {
-      if (taken.has(slot)) return false;
-      if (isToday) {
-        const [h, m] = slot.split(":").map(Number);
-        const slotDate = new Date(now);
-        slotDate.setHours(h, m, 0, 0);
-        const diffMinutes = (slotDate.getTime() - now.getTime()) / 60000;
-        if (diffMinutes < MIN_NOTICE_MINUTES) return false;
-      }
-      return true;
-    });
+        const pool = getPool();
+        console.log("[3] getPool OK");
 
-    return jsonResponse(200, { date, slots: availableSlots });
-  } catch (err) {
-    console.error("[get-availability] errore:", err);
-    return jsonResponse(500, { error: "Errore nel recupero della disponibilità." });
-  }
+        const { rows } = await pool.query(
+            `SELECT start_time FROM bookings WHERE date = $1 AND status = 'CONFIRMED'`,
+            [date]
+        );
+
+        console.log("[4] SELECT OK");
+        console.log("[4] rows:", rows);
+
+        const taken = new Set(
+            rows.map((r) => String(r.start_time).slice(0, 5))
+        );
+
+        console.log("[5] taken:", [...taken]);
+
+        const now = new Date();
+        const isToday = date === now.toISOString().slice(0, 10);
+
+        console.log("[6] isToday:", isToday);
+
+        const availableSlots = allSlots.filter((slot) => {
+            if (taken.has(slot)) return false;
+
+            if (isToday) {
+                const [h, m] = slot.split(":").map(Number);
+                const slotDate = new Date(now);
+                slotDate.setHours(h, m, 0, 0);
+
+                const diffMinutes =
+                    (slotDate.getTime() - now.getTime()) / 60000;
+
+                if (diffMinutes < MIN_NOTICE_MINUTES) return false;
+            }
+
+            return true;
+        });
+
+        console.log("[7] availableSlots:", availableSlots);
+
+        return jsonResponse(200, {
+            date,
+            slots: availableSlots
+        });
+
+    } catch (err) {
+        console.error("[ERROR] get-availability:", err);
+
+        return jsonResponse(500, {
+            error: "Errore nel recupero della disponibilità.",
+            details: err?.message || String(err)
+        });
+    }
 }
