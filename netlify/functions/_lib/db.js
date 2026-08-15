@@ -28,8 +28,17 @@ export function getPool() {
 let initialized = false;
 
 /**
- * Crea la tabella/indici se non esistono ancora. Viene eseguito una sola
- * volta per istanza "calda" della function.
+ * Crea la tabella/indici/vincoli se non esistono ancora. Viene eseguito una
+ * sola volta per istanza "calda" della function.
+ *
+ * NOTA IMPORTANTE: dato che ora la durata della consulenza è scelta
+ * dall'utente (30/45/60 minuti), un semplice indice UNIQUE su
+ * (date, start_time) non basta più a prevenire le sovrapposizioni (es. una
+ * prenotazione 10:00-10:45 e una 10:30-11:00 avrebbero start_time diversi
+ * ma si sovrappongono). Per questo aggiungiamo un vincolo EXCLUDE a livello
+ * di database sull'intervallo effettivo [inizio, fine): è Postgres stesso,
+ * in modo atomico, a rifiutare qualsiasi inserimento che si sovrapponga a
+ * una prenotazione CONFERMATA esistente, indipendentemente dalla durata.
  */
 export async function ensureSchema() {
   if (initialized) return;
@@ -54,11 +63,20 @@ export async function ensureSchema() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
 
-    CREATE UNIQUE INDEX IF NOT EXISTS uniq_confirmed_slot
-      ON bookings (date, start_time)
-      WHERE status = 'CONFIRMED';
-
     CREATE INDEX IF NOT EXISTS idx_bookings_date ON bookings (date);
+
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'bookings_no_overlap'
+      ) THEN
+        ALTER TABLE bookings
+          ADD CONSTRAINT bookings_no_overlap
+          EXCLUDE USING gist (
+            tsrange((date + start_time)::timestamp, (date + end_time)::timestamp, '[)') WITH &&
+          ) WHERE (status = 'CONFIRMED');
+      END IF;
+    END $$;
   `);
   initialized = true;
 }

@@ -3,6 +3,9 @@ import {
   generateSlotsForDate,
   isWorkingDay,
   isDateBlocked,
+  addMinutesToTime,
+  rangesOverlap,
+  ALLOWED_DURATIONS,
   MIN_NOTICE_MINUTES,
   BOOKING_WINDOW_DAYS
 } from "../../shared/bookingConfig.js";
@@ -23,9 +26,16 @@ export async function handler(event) {
   }
 
   const date = event.queryStringParameters?.date;
+  const durationRaw = event.queryStringParameters?.duration;
+  const duration = Number(durationRaw);
 
   if (!date || !DATE_RE.test(date)) {
     return jsonResponse(400, { error: "Parametro 'date' mancante o non valido (YYYY-MM-DD)." });
+  }
+  if (!durationRaw || !ALLOWED_DURATIONS.includes(duration)) {
+    return jsonResponse(400, {
+      error: `Parametro 'duration' mancante o non valido. Valori ammessi: ${ALLOWED_DURATIONS.join(", ")}.`
+    });
   }
 
   const today = new Date();
@@ -34,76 +44,64 @@ export async function handler(event) {
   maxDate.setDate(maxDate.getDate() + BOOKING_WINDOW_DAYS);
 
   if (requested < new Date(today.toDateString()) || requested > maxDate) {
-    return jsonResponse(200, { date, slots: [] });
+    return jsonResponse(200, { date, duration, slots: [] });
   }
 
   if (!isWorkingDay(date) || isDateBlocked(date)) {
-    return jsonResponse(200, { date, slots: [] });
+    return jsonResponse(200, { date, duration, slots: [] });
   }
 
-  const allSlots = generateSlotsForDate(date);
+  const allSlots = generateSlotsForDate(date, duration);
   if (allSlots.length === 0) {
-    return jsonResponse(200, { date, slots: [] });
+    return jsonResponse(200, { date, duration, slots: [] });
   }
 
-    try {
-        console.log("[1] Inizio database");
+  try {
+    await ensureSchema();
+    const pool = getPool();
+    const { rows } = await pool.query(
+      `SELECT to_char(start_time, 'HH24:MI') AS start_time,
+              to_char(end_time, 'HH24:MI') AS end_time
+       FROM bookings
+       WHERE date = $1 AND status = 'CONFIRMED'`,
+      [date]
+    );
+    const existingBookings = rows.map((r) => ({ start: r.start_time, end: r.end_time }));
 
-        await ensureSchema();
-        console.log("[2] ensureSchema OK");
+    const now = new Date();
+    const isToday = date === now.toISOString().slice(0, 10);
 
-        const pool = getPool();
-        console.log("[3] getPool OK");
+    const availableSlots = allSlots.filter((slot) => {
+      const slotEnd = addMinutesToTime(slot, duration);
 
-        const { rows } = await pool.query(
-            `SELECT start_time FROM bookings WHERE date = $1 AND status = 'CONFIRMED'`,
-            [date]
-        );
+      // Uno slot è occupato se si sovrappone a QUALSIASI prenotazione
+      // esistente, indipendentemente dalla durata di quest'ultima.
+      const overlaps = existingBookings.some((b) => rangesOverlap(slot, slotEnd, b.start, b.end));
+      if (overlaps) return false;
 
-        console.log("[4] SELECT OK");
-        console.log("[4] rows:", rows);
+      if (isToday) {
+        const [h, m] = slot.split(":").map(Number);
+        const slotDate = new Date(now);
+        slotDate.setHours(h, m, 0, 0);
+        const diffMinutes = (slotDate.getTime() - now.getTime()) / 60000;
+        if (diffMinutes < MIN_NOTICE_MINUTES) return false;
+      }
+      return true;
+    });
 
-        const taken = new Set(
-            rows.map((r) => String(r.start_time).slice(0, 5))
-        );
-
-        console.log("[5] taken:", [...taken]);
-
-        const now = new Date();
-        const isToday = date === now.toISOString().slice(0, 10);
-
-        console.log("[6] isToday:", isToday);
-
-        const availableSlots = allSlots.filter((slot) => {
-            if (taken.has(slot)) return false;
-
-            if (isToday) {
-                const [h, m] = slot.split(":").map(Number);
-                const slotDate = new Date(now);
-                slotDate.setHours(h, m, 0, 0);
-
-                const diffMinutes =
-                    (slotDate.getTime() - now.getTime()) / 60000;
-
-                if (diffMinutes < MIN_NOTICE_MINUTES) return false;
-            }
-
-            return true;
-        });
-
-        console.log("[7] availableSlots:", availableSlots);
-
-        return jsonResponse(200, {
-            date,
-            slots: availableSlots
-        });
-
-    } catch (err) {
-        console.error("[ERROR] get-availability:", err);
-
-        return jsonResponse(500, {
-            error: "Errore nel recupero della disponibilità.",
-            details: err?.message || String(err)
-        });
-    }
+    return jsonResponse(200, { date, duration, slots: availableSlots });
+  } catch (err) {
+    const isConfigError = /DATABASE_URL/.test(err.message || "");
+    console.error(
+      isConfigError
+        ? "[get-availability] DATABASE_URL non configurata su Netlify."
+        : "[get-availability] errore imprevisto:",
+      err
+    );
+    return jsonResponse(500, {
+      error: isConfigError
+        ? "Configurazione del server incompleta (database non collegato)."
+        : "Errore nel recupero della disponibilità."
+    });
+  }
 }

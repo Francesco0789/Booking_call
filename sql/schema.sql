@@ -18,15 +18,19 @@ CREATE TABLE IF NOT EXISTS bookings (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Indice UNICO parziale: impedisce a livello di database due prenotazioni
--- CONFERMATE sullo stesso giorno/orario. Questa è la vera protezione
--- anti-doppia-prenotazione (il controllo applicativo da solo non basta
--- in caso di richieste concorrenti).
-CREATE UNIQUE INDEX IF NOT EXISTS uniq_confirmed_slot
-  ON bookings (date, start_time)
-  WHERE status = 'CONFIRMED';
-
 CREATE INDEX IF NOT EXISTS idx_bookings_date ON bookings (date);
 
 -- Necessario per gen_random_uuid() su alcuni provider Postgres:
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- Vincolo EXCLUDE: impedisce a livello di database qualsiasi sovrapposizione
+-- temporale tra due prenotazioni CONFERMATE nello stesso giorno, a
+-- prescindere dalla durata di ciascuna (30/45/60 minuti). Sostituisce il
+-- precedente semplice UNIQUE(date, start_time), che da solo non basta più
+-- ora che le durate sono variabili.
+ALTER TABLE bookings
+  ADD CONSTRAINT bookings_no_overlap
+  EXCLUDE USING gist (
+    tsrange((date + start_time)::timestamp, (date + end_time)::timestamp, '[)') WITH &&
+  ) WHERE (status = 'CONFIRMED');
+

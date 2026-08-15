@@ -101,7 +101,7 @@ function emailShell(innerHtml) {
 }
 
 export async function sendClientConfirmationEmail(booking) {
-  const { name, surname, email, company, message, date, start_time, duration } = booking;
+  const { name, surname, email, company, message, date, start_time, end_time, duration } = booking;
 
   const inner = `
     <h1 style="margin:0 0 16px;font-size:20px;color:#ffffff;">Prenotazione confermata</h1>
@@ -109,7 +109,7 @@ export async function sendClientConfirmationEmail(booking) {
     <p style="margin:0 0 20px;">la tua consulenza con <strong>Giordano Solution</strong> è stata prenotata con successo.</p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#171c27;border-radius:8px;margin-bottom:20px;">
       <tr><td style="padding:14px 18px;border-bottom:1px solid #232a38;color:#8a92a3;font-size:13px;">Data</td><td style="padding:14px 18px;border-bottom:1px solid #232a38;text-align:right;font-weight:bold;">${escapeHtml(date)}</td></tr>
-      <tr><td style="padding:14px 18px;border-bottom:1px solid #232a38;color:#8a92a3;font-size:13px;">Ora</td><td style="padding:14px 18px;border-bottom:1px solid #232a38;text-align:right;font-weight:bold;">${escapeHtml(start_time)}</td></tr>
+      <tr><td style="padding:14px 18px;border-bottom:1px solid #232a38;color:#8a92a3;font-size:13px;">Ora</td><td style="padding:14px 18px;border-bottom:1px solid #232a38;text-align:right;font-weight:bold;">${escapeHtml(start_time)} - ${escapeHtml(end_time)}</td></tr>
       <tr><td style="padding:14px 18px;${company || message ? "border-bottom:1px solid #232a38;" : ""}color:#8a92a3;font-size:13px;">Durata</td><td style="padding:14px 18px;${company || message ? "border-bottom:1px solid #232a38;" : ""}text-align:right;font-weight:bold;">${duration} minuti</td></tr>
       ${company ? `<tr><td style="padding:14px 18px;${message ? "border-bottom:1px solid #232a38;" : ""}color:#8a92a3;font-size:13px;">Azienda</td><td style="padding:14px 18px;${message ? "border-bottom:1px solid #232a38;" : ""}text-align:right;font-weight:bold;">${escapeHtml(company)}</td></tr>` : ""}
       ${message ? `<tr><td style="padding:14px 18px;color:#8a92a3;font-size:13px;vertical-align:top;">Messaggio</td><td style="padding:14px 18px;text-align:right;">${escapeHtml(message)}</td></tr>` : ""}

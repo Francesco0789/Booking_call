@@ -1,12 +1,14 @@
 import React from "react";
-import { MEETING_DURATION } from "../../shared/bookingConfig.js";
+import { addMinutesToTime } from "../../shared/bookingConfig.js";
 
 function formatDateLabel(dateStr) {
   const date = new Date(`${dateStr}T00:00:00`);
   return date.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 }
 
-export default function BookingSummary({ date, time, formData }) {
+export default function BookingSummary({ date, time, duration, formData }) {
+  const endTime = addMinutesToTime(time, duration);
+
   return (
     <div>
       <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 14, color: "var(--text-primary)" }}>
@@ -14,16 +16,16 @@ export default function BookingSummary({ date, time, formData }) {
       </h3>
       <div className="summary-list">
         <div className="summary-row">
+          <span className="k">Durata</span>
+          <span className="v">{duration} minuti</span>
+        </div>
+        <div className="summary-row">
           <span className="k">Data</span>
           <span className="v" style={{ textTransform: "capitalize" }}>{formatDateLabel(date)}</span>
         </div>
         <div className="summary-row">
-          <span className="k">Ora</span>
-          <span className="v mono">{time}</span>
-        </div>
-        <div className="summary-row">
-          <span className="k">Durata</span>
-          <span className="v">{MEETING_DURATION} minuti</span>
+          <span className="k">Orario</span>
+          <span className="v mono">{time} - {endTime}</span>
         </div>
         <div className="summary-row">
           <span className="k">Nome</span>

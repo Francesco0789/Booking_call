@@ -2,13 +2,7 @@ import { getPool, ensureSchema } from "./_lib/db.js";
 import { validateBookingInput } from "./_lib/validate.js";
 import { isRateLimited } from "./_lib/rateLimit.js";
 import { sendClientConfirmationEmail, sendInternalNotificationEmail } from "./_lib/email.js";
-import {
-  MEETING_DURATION,
-  addMinutesToTime,
-  isWorkingDay,
-  isDateBlocked,
-  generateSlotsForDate
-} from "../../shared/bookingConfig.js";
+import { addMinutesToTime, isWorkingDay, isDateBlocked, generateSlotsForDate } from "../../shared/bookingConfig.js";
 
 function jsonResponse(statusCode, body) {
   return {
@@ -51,41 +45,51 @@ export async function handler(event) {
     return jsonResponse(400, { error: "Dati non validi.", details: errors });
   }
 
-  const { name, surname, email, phone, company, message, date, time } = data;
+  const { name, surname, email, phone, company, message, date, time, duration } = data;
 
   // Ricontrollo lato server delle regole di disponibilità (mai fidarsi del frontend).
   if (!isWorkingDay(date) || isDateBlocked(date)) {
     return jsonResponse(400, { error: "La data selezionata non è disponibile." });
   }
-  if (!generateSlotsForDate(date).includes(time)) {
-    return jsonResponse(400, { error: "L'orario selezionato non è valido." });
+  if (!generateSlotsForDate(date, duration).includes(time)) {
+    return jsonResponse(400, { error: "L'orario selezionato non è valido per la durata scelta." });
   }
   const requestedDateTime = new Date(`${date}T${time}:00`);
   if (requestedDateTime.getTime() < Date.now()) {
     return jsonResponse(400, { error: "Non è possibile prenotare uno slot nel passato." });
   }
 
-  const endTime = addMinutesToTime(time, MEETING_DURATION);
+  const endTime = addMinutesToTime(time, duration);
 
   try {
     await ensureSchema();
     const pool = getPool();
 
-    // Inserimento atomico: l'indice UNICO parziale su (date, start_time)
-    // WHERE status = 'CONFIRMED' garantisce che, anche in caso di due
-    // richieste concorrenti per lo stesso slot, solo una vada a buon fine.
-    const insertResult = await pool.query(
-      `INSERT INTO bookings
-        (name, surname, email, phone, company, message, date, start_time, end_time, duration, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'CONFIRMED')
-       ON CONFLICT (date, start_time) WHERE status = 'CONFIRMED' DO NOTHING
-       RETURNING id, name, surname, email, phone, company, message,
-                 to_char(date, 'YYYY-MM-DD') AS date,
-                 to_char(start_time, 'HH24:MI') AS start_time,
-                 to_char(end_time, 'HH24:MI') AS end_time,
-                 duration, status, created_at`,
-      [name, surname, email, phone, company || null, message || null, date, time, endTime, MEETING_DURATION]
-    );
+    // Inserimento con controllo atomico a livello di database: il vincolo
+    // EXCLUDE su bookings (vedi _lib/db.js) impedisce fisicamente a
+    // Postgres di accettare due prenotazioni CONFERMATE che si sovrappongono
+    // nello stesso giorno, indipendentemente dalla durata di ciascuna. Anche
+    // con due richieste concorrenti sullo stesso slot, solo una va a buon fine.
+    let insertResult;
+    try {
+      insertResult = await pool.query(
+        `INSERT INTO bookings
+          (name, surname, email, phone, company, message, date, start_time, end_time, duration, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'CONFIRMED')
+         RETURNING id, name, surname, email, phone, company, message,
+                   to_char(date, 'YYYY-MM-DD') AS date,
+                   to_char(start_time, 'HH24:MI') AS start_time,
+                   to_char(end_time, 'HH24:MI') AS end_time,
+                   duration, status, created_at`,
+        [name, surname, email, phone, company || null, message || null, date, time, endTime, duration]
+      );
+    } catch (dbErr) {
+      // 23P01 = exclusion_violation (sovrapposizione con un'altra prenotazione confermata)
+      if (dbErr.code === "23P01" || dbErr.code === "23505") {
+        return jsonResponse(409, { error: "Questo orario non è più disponibile." });
+      }
+      throw dbErr;
+    }
 
     if (insertResult.rowCount === 0) {
       return jsonResponse(409, { error: "Questo orario non è più disponibile." });
@@ -118,7 +122,17 @@ export async function handler(event) {
       }
     });
   } catch (err) {
-    console.error("[create-booking] errore:", err);
-    return jsonResponse(500, { error: "Errore durante la creazione della prenotazione." });
+    const isConfigError = /DATABASE_URL/.test(err.message || "");
+    console.error(
+      isConfigError
+        ? "[create-booking] DATABASE_URL non configurata su Netlify."
+        : "[create-booking] errore:",
+      err
+    );
+    return jsonResponse(500, {
+      error: isConfigError
+        ? "Configurazione del server incompleta (database non collegato)."
+        : "Errore durante la creazione della prenotazione."
+    });
   }
 }
