@@ -1,7 +1,7 @@
 import React from "react";
-import { MEETING_DURATION } from "../../shared/bookingConfig.js";
 
 const STEPS = [
+  { key: "duration", label: "Durata" },
   { key: "date", label: "Data" },
   { key: "time", label: "Orario" },
   { key: "details", label: "I tuoi dati" },
@@ -9,7 +9,7 @@ const STEPS = [
   { key: "success", label: "Conferma" }
 ];
 
-export default function StepRail({ currentIndex, selectedDate, selectedTime }) {
+export default function StepRail({ currentIndex, selectedDuration, selectedDate, selectedTime }) {
   return (
     <aside className="side-rail">
       <h3>Prenotazione</h3>
@@ -24,6 +24,9 @@ export default function StepRail({ currentIndex, selectedDate, selectedTime }) {
               </div>
               <div className="rail-step-body">
                 <div className="rail-step-label">{step.label}</div>
+                {step.key === "duration" && selectedDuration && (
+                  <div className="rail-step-meta">{selectedDuration} min</div>
+                )}
                 {step.key === "date" && selectedDate && (
                   <div className="rail-step-meta">{selectedDate}</div>
                 )}
@@ -40,7 +43,7 @@ export default function StepRail({ currentIndex, selectedDate, selectedTime }) {
 
       <div className="rail-fact">
         <span>Durata</span>
-        <strong>{MEETING_DURATION} minuti</strong>
+        <strong>{selectedDuration ? `${selectedDuration} minuti` : "da scegliere"}</strong>
       </div>
       <div className="rail-fact">
         <span>Modalità</span>

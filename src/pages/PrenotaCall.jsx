@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import StepRail from "../components/StepRail.jsx";
+import DurationSelector from "../components/DurationSelector.jsx";
 import BookingCalendar from "../components/BookingCalendar.jsx";
 import TimeSlots from "../components/TimeSlots.jsx";
 import BookingForm from "../components/BookingForm.jsx";
@@ -8,7 +9,7 @@ import SuccessScreen from "../components/SuccessScreen.jsx";
 import { fetchAvailability, createBooking } from "../lib/api.js";
 import "../styles/booking.css";
 
-const STEP = { DATE: 0, TIME: 1, DETAILS: 2, SUMMARY: 3, SUCCESS: 4 };
+const STEP = { DURATION: 0, DATE: 1, TIME: 2, DETAILS: 3, SUMMARY: 4, SUCCESS: 5 };
 
 const EMPTY_FORM = {
   name: "",
@@ -32,7 +33,8 @@ function validateForm(formData) {
 }
 
 export default function PrenotaCall() {
-  const [step, setStep] = useState(STEP.DATE);
+  const [step, setStep] = useState(STEP.DURATION);
+  const [selectedDuration, setSelectedDuration] = useState(null);
   const [selectedDate, setSelectedDate] = useState(null);
   const [selectedTime, setSelectedTime] = useState(null);
   const [slots, setSlots] = useState([]);
@@ -47,20 +49,20 @@ export default function PrenotaCall() {
   const [confirmedBooking, setConfirmedBooking] = useState(null);
 
   useEffect(() => {
-    if (!selectedDate) return;
+    if (!selectedDate || !selectedDuration) return;
     let cancelled = false;
     setSlotsLoading(true);
     setSlotsError(null);
     setSelectedTime(null);
 
-    fetchAvailability(selectedDate)
+    fetchAvailability(selectedDate, selectedDuration)
       .then((data) => {
         if (cancelled) return;
         setSlots(data.slots || []);
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return;
-        setSlotsError("Non è stato possibile caricare gli slot disponibili. Riprova.");
+        setSlotsError(err.message || "Non è stato possibile caricare gli slot disponibili. Riprova.");
       })
       .finally(() => {
         if (!cancelled) setSlotsLoading(false);
@@ -69,7 +71,12 @@ export default function PrenotaCall() {
     return () => {
       cancelled = true;
     };
-  }, [selectedDate]);
+  }, [selectedDate, selectedDuration]);
+
+  function handleSelectDuration(duration) {
+    setSelectedDuration(duration);
+    setStep(STEP.DATE);
+  }
 
   function handleSelectDate(dateStr) {
     setSelectedDate(dateStr);
@@ -102,7 +109,8 @@ export default function PrenotaCall() {
         privacyAccepted: formData.privacyAccepted,
         website: formData.website,
         date: selectedDate,
-        time: selectedTime
+        time: selectedTime,
+        duration: selectedDuration
       });
       setConfirmedBooking(res.booking);
       setStep(STEP.SUCCESS);
@@ -112,7 +120,7 @@ export default function PrenotaCall() {
         setStep(STEP.TIME);
         setSelectedTime(null);
         // Ricarica gli slot aggiornati
-        fetchAvailability(selectedDate).then((data) => setSlots(data.slots || []));
+        fetchAvailability(selectedDate, selectedDuration).then((data) => setSlots(data.slots || []));
       } else {
         setSubmitError(err.message || "Si è verificato un errore. Riprova.");
       }
@@ -122,7 +130,8 @@ export default function PrenotaCall() {
   }
 
   function handleReset() {
-    setStep(STEP.DATE);
+    setStep(STEP.DURATION);
+    setSelectedDuration(null);
     setSelectedDate(null);
     setSelectedTime(null);
     setFormData(EMPTY_FORM);
@@ -133,7 +142,8 @@ export default function PrenotaCall() {
 
   function goBack() {
     setSubmitError(null);
-    if (step === STEP.TIME) setStep(STEP.DATE);
+    if (step === STEP.DATE) setStep(STEP.DURATION);
+    else if (step === STEP.TIME) setStep(STEP.DATE);
     else if (step === STEP.DETAILS) setStep(STEP.TIME);
     else if (step === STEP.SUMMARY) setStep(STEP.DETAILS);
   }
@@ -157,7 +167,7 @@ export default function PrenotaCall() {
       </header>
 
       <section className="hero">
-        <div className="hero-eyebrow">Consulenza gratuita — 30 minuti</div>
+        <div className="hero-eyebrow">Consulenza gratuita</div>
         <h1>Prenota una consulenza</h1>
         <p className="lede">
           Parliamo della tua azienda, analizziamo i tuoi processi e individuiamo le soluzioni
@@ -172,25 +182,44 @@ export default function PrenotaCall() {
       </section>
 
       <main className="booking-shell">
-        <StepRail currentIndex={step} selectedDate={selectedDate} selectedTime={selectedTime} />
+        <StepRail
+          currentIndex={step}
+          selectedDuration={selectedDuration}
+          selectedDate={selectedDate}
+          selectedTime={selectedTime}
+        />
 
         <div className="wizard-card">
           {step !== STEP.SUCCESS && (
             <div className="step-heading">
               <h2>
+                {step === STEP.DURATION && "Scegli la durata della consulenza"}
                 {step === STEP.DATE && "Scegli una data"}
                 {step === STEP.TIME && "Scegli un orario"}
                 {step === STEP.DETAILS && "I tuoi dati"}
                 {step === STEP.SUMMARY && "Riepilogo prenotazione"}
               </h2>
-              <span className="step-index">Step {step + 1} di 4</span>
+              <span className="step-index">Step {step + 1} di 5</span>
             </div>
           )}
 
           {submitError && step !== STEP.TIME && <div className="form-alert">{submitError}</div>}
 
+          {step === STEP.DURATION && (
+            <>
+              <DurationSelector selectedDuration={selectedDuration} onSelectDuration={handleSelectDuration} />
+            </>
+          )}
+
           {step === STEP.DATE && (
-            <BookingCalendar selectedDate={selectedDate} onSelectDate={handleSelectDate} />
+            <>
+              <BookingCalendar selectedDate={selectedDate} onSelectDate={handleSelectDate} />
+              <div className="actions-row">
+                <button type="button" className="btn btn-ghost" onClick={goBack}>
+                  ← Indietro
+                </button>
+              </div>
+            </>
           )}
 
           {step === STEP.TIME && selectedDate && (
@@ -228,7 +257,7 @@ export default function PrenotaCall() {
 
           {step === STEP.SUMMARY && (
             <>
-              <BookingSummary date={selectedDate} time={selectedTime} formData={formData} />
+              <BookingSummary date={selectedDate} time={selectedTime} duration={selectedDuration} formData={formData} />
               <div className="actions-row">
                 <button type="button" className="btn btn-ghost" onClick={goBack} disabled={submitting}>
                   ← Indietro

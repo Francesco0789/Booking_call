@@ -1,11 +1,16 @@
 const FUNCTIONS_BASE = "/.netlify/functions";
 
-export async function fetchAvailability(dateStr) {
-  const res = await fetch(`${FUNCTIONS_BASE}/get-availability?date=${encodeURIComponent(dateStr)}`);
+export async function fetchAvailability(dateStr, duration) {
+  const res = await fetch(
+    `${FUNCTIONS_BASE}/get-availability?date=${encodeURIComponent(dateStr)}&duration=${encodeURIComponent(duration)}`
+  );
+  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error("Impossibile recuperare gli slot disponibili.");
+    const error = new Error(data.error || "Impossibile recuperare gli slot disponibili.");
+    error.status = res.status;
+    throw error;
   }
-  return res.json();
+  return data;
 }
 
 export async function createBooking(payload) {

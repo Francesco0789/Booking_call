@@ -5,6 +5,13 @@ pronto per il deploy su **Netlify**.
 
 Stack: **React + Vite** (frontend) · **Netlify Functions** (backend) · **Postgres serverless** (database) · **Resend** (email).
 
+> **Se compare "Non è stato possibile caricare gli slot disponibili"**: nella
+> maggior parte dei casi la causa è `DATABASE_URL` non configurata (o errata)
+> su Netlify. Il backend ora distingue questo caso e lo segnala in modo
+> esplicito nei log della Function — vedi **Netlify → Functions →
+> get-availability → Logs** — e il frontend mostra il messaggio specifico
+> restituito dal server invece di un errore generico.
+
 ---
 
 ## 1. Installazione
@@ -48,9 +55,11 @@ In produzione vanno impostate da **Netlify → Site settings → Environment var
 | `EMAIL_API_KEY` | API key di [Resend](https://resend.com) (o altro provider, vedi sotto) |
 | `MAIL_FROM` | Mittente delle email transazionali |
 | `BOOKING_NOTIFICATION_EMAIL` | Email che riceve la notifica di ogni nuova prenotazione (`giordanosolution@gmail.com`) |
-| `MEETING_DURATION` | Durata della consulenza in minuti (default `30`) |
 | `TIMEZONE` | Timezone di riferimento (default `Europe/Rome`) |
 | `SITE_URL` | URL pubblico del sito, usato per il logo nelle email (opzionale) |
+
+La durata della consulenza (30/45/60 minuti) è ora scelta dal cliente stesso
+come primo passaggio del booking — non è più un valore fisso da configurare.
 
 ---
 
@@ -150,10 +159,18 @@ netlify.toml                 Configurazione build/deploy/redirect
 
 Tutto passa da un unico file: `shared/bookingConfig.js`.
 
-- `WEEKLY_AVAILABILITY` — fasce orarie per ogni giorno della settimana.
+- `WEEKLY_AVAILABILITY` — fasce orarie per ogni giorno della settimana (sabato incluso, 09:00–13:00).
 - `BLOCKED_DATES` — date singole da bloccare (ferie, festività).
-- `MEETING_DURATION` — durata di ogni consulenza (letta anche da `.env`).
+- `ALLOWED_DURATIONS` — durate selezionabili dal cliente (default: 30, 45, 60 minuti).
 - `BOOKING_WINDOW_DAYS` — quanti giorni in avanti sono prenotabili.
 
 Questo file viene importato sia dal frontend sia dalle Netlify Functions: un solo
 punto di verità, nessun valore duplicato.
+
+### Prevenzione sovrapposizioni con durate variabili
+
+Poiché la durata è scelta dal cliente, la tabella `bookings` usa un vincolo
+`EXCLUDE` a livello di database (non solo una `UNIQUE` su data/ora) che
+impedisce qualsiasi sovrapposizione temporale reale tra prenotazioni
+confermate, indipendentemente dalla durata di ciascuna. Viene creato
+automaticamente alla prima invocazione delle Functions.

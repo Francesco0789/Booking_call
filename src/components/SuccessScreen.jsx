@@ -24,8 +24,8 @@ export default function SuccessScreen({ booking, email, onReset }) {
               <span className="v" style={{ textTransform: "capitalize" }}>{formatDateLabel(booking.date)}</span>
             </div>
             <div className="summary-row">
-              <span className="k">Ora</span>
-              <span className="v mono">{booking.start_time}</span>
+              <span className="k">Orario</span>
+              <span className="v mono">{booking.start_time} - {booking.end_time}</span>
             </div>
             <div className="summary-row">
               <span className="k">Durata</span>

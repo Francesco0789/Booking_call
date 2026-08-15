@@ -1,3 +1,5 @@
+import { ALLOWED_DURATIONS } from "../../shared/bookingConfig.js";
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^[+\d][\d\s()-]{6,20}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -12,6 +14,7 @@ export function validateBookingInput(body) {
   const phone = String(body.phone || "").trim();
   const date = String(body.date || "").trim();
   const time = String(body.time || "").trim();
+  const duration = Number(body.duration);
   const privacyAccepted = Boolean(body.privacyAccepted);
 
   if (!name || name.length > 100) errors.push("Nome non valido.");
@@ -20,6 +23,7 @@ export function validateBookingInput(body) {
   if (!PHONE_RE.test(phone)) errors.push("Telefono non valido.");
   if (!DATE_RE.test(date)) errors.push("Data non valida.");
   if (!TIME_RE.test(time)) errors.push("Orario non valido.");
+  if (!ALLOWED_DURATIONS.includes(duration)) errors.push("Durata non valida.");
   if (!privacyAccepted) errors.push("È necessario accettare il trattamento dei dati personali.");
 
   const company = String(body.company || "").trim().slice(0, 150);
@@ -33,6 +37,6 @@ export function validateBookingInput(body) {
     valid: errors.length === 0 && !honeypot,
     isBot: Boolean(honeypot),
     errors,
-    data: { name, surname, email, phone, company, message, date, time }
+    data: { name, surname, email, phone, company, message, date, time, duration }
   };
 }
